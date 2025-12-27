@@ -1,6 +1,7 @@
 import http.cookies
 import time
 import random
+import threading
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 import requests
@@ -37,6 +38,8 @@ class WebCrawler:
         self.delay_range = (1, 3)
         # 最后一次请求时间
         self.last_request_time = 0
+        # 线程锁
+        self.lock = threading.Lock()
 
     def _create_session(self):
         """创建带有重试机制的会话"""
@@ -49,7 +52,11 @@ class WebCrawler:
             status_forcelist=[429, 500, 502, 503, 504]  # 需要重试的状态码
         )
 
-        adapter = HTTPAdapter(max_retries=retry_strategy)
+        adapter = HTTPAdapter(
+            pool_connections=50,
+            pool_maxsize=50,
+            max_retries=retry_strategy
+        )
         session.mount("https://", adapter)
         session.mount("http://", adapter)
 
@@ -57,12 +64,13 @@ class WebCrawler:
 
     def _wait_for_rate_limit(self):
         """控制请求频率，确保不会过于频繁"""
-        elapsed = time.time() - self.last_request_time
-        if elapsed < self.delay_range[0]:
-            # 计算需要等待的时间，加入随机因素
-            wait_time = random.uniform(self.delay_range[0] - elapsed, self.delay_range[1] - elapsed)
-            time.sleep(wait_time)
-        self.last_request_time = time.time()
+        with self.lock:
+            elapsed = time.time() - self.last_request_time
+            if elapsed < self.delay_range[0]:
+                # 计算需要等待的时间，加入随机因素
+                wait_time = random.uniform(self.delay_range[0] - elapsed, self.delay_range[1] - elapsed)
+                time.sleep(wait_time)
+            self.last_request_time = time.time()
 
     def _get_headers(self, referer='https://www.wenku8.net/'):
         """生成随机请求头"""
@@ -75,19 +83,21 @@ class WebCrawler:
             'Referer': referer
         }
 
-    def fetch(self, url, parse=True, max_retries=3):
+    def fetch(self, url, parse=True, max_retries=3, use_rate_limit=True):
         """
         获取指定URL的内容，自带cookie和防429措施
         :param url: 请求的URL
         :param parse: 是否解析HTML，默认为True
         :param max_retries: 最大重试次数
+        :param use_rate_limit: 是否使用速率限制
         :return: 如果parse为False，返回原始二进制内容，否则返回BeautifulSoup对象
         """
         retries = 0
         while retries <= max_retries:
             try:
                 # 控制请求频率
-                self._wait_for_rate_limit()
+                if use_rate_limit:
+                    self._wait_for_rate_limit()
 
                 # 发送请求
                 response = self.session.get(
@@ -179,18 +189,20 @@ class WebCrawler:
                 self.config.set('cookie', 'jieqiVisitInfo', new_cookies['jieqiVisitInfo'])
             print("Cookies updated.")
 
-    def get_image_content(self, url, max_retries=3):
+    def get_image_content(self, url, max_retries=3, use_rate_limit=True):
         """
         下载图片并返回原始二进制内容
         :param url: 图片的URL
         :param max_retries: 最大重试次数
+        :param use_rate_limit: 是否使用速率限制
         :return: 图片的二进制内容
         """
         retries = 0
         while retries <= max_retries:
             try:
                 # 控制请求频率
-                self._wait_for_rate_limit()
+                if use_rate_limit:
+                    self._wait_for_rate_limit()
 
                 response = self.session.get(
                     url,

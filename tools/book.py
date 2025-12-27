@@ -5,13 +5,14 @@ from . import crawler
 
 class Book:
     def __init__(self, book_id):
-        self.my_crawler = crawler.WebCrawler()
-
         self.book_id = book_id
         self.base_chapter_url, self.volumes = self.get_book_chapters()
         self.volume_num = len(self.volumes)
         self.picture_urls = self.get_picture_urls()
         self.basic_info = self.get_basic_book_info()
+
+    def _get_crawler(self):
+        return crawler.WebCrawler()
 
     def get_picture_urls(self):
         """
@@ -38,13 +39,13 @@ class Book:
         for volume, chapters in self.volumes.items():
             if volume == volume_name:
                 url = f'{self.base_chapter_url}{self.picture_urls[volume]}'
-                soup = self.my_crawler.fetch(url).find_all('img')
+                soup = self._get_crawler().fetch(url).find_all('img')
                 return [img['src'] for img in soup if 'src' in img.attrs]
 
     def get_basic_book_info(self):
         """获取轻小说文库的基本信息"""
         url = f'https://www.wenku8.net/book/{self.book_id}.htm'
-        soup = self.my_crawler.fetch(url)
+        soup = self._get_crawler().fetch(url)
         content = soup.find('div', id='content')
 
         title = content.find('table').find('b').text
@@ -103,7 +104,7 @@ class Book:
         """
         chapter_url = f'https://www.wenku8.net'
         """获取章节信息的URL"""
-        soup = self.my_crawler.fetch(f'https://www.wenku8.net/book/{self.book_id}.htm')
+        soup = self._get_crawler().fetch(f'https://www.wenku8.net/book/{self.book_id}.htm')
         content = soup.find('div', id='content').find('div').find_all('a')
         for a in content:
             if a.text == '小说目录':
@@ -113,7 +114,7 @@ class Book:
             raise Exception("Failed to find chapter list URL.")
 
         """ 爬取章节信息 """
-        soup = self.my_crawler.fetch(chapter_url).find('table', class_='css').find_all('tr')
+        soup = self._get_crawler().fetch(chapter_url).find('table', class_='css').find_all('tr')
         content = soup
 
         # 按卷分组
@@ -144,7 +145,7 @@ class Book:
         获取封面的二进制内容
         :return: 封面的二进制内容
         """
-        return self.my_crawler.fetch(self.basic_info['cover'], False)
+        return self._get_crawler().fetch(self.basic_info['cover'], False)
 
     def get_formatted_title(self, type):
         """
